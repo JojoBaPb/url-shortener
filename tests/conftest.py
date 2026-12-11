@@ -10,8 +10,10 @@ import tempfile
 from pathlib import Path
 
 # This must happen BEFORE the app is imported, because app.config reads it at import time.
-_test_db = Path(tempfile.mkdtemp()) / "test.db"
-os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{_test_db.as_posix()}")
+# An empty DATABASE_URL counts as "not set" (CI passes an empty value for the SQLite run).
+if not os.environ.get("DATABASE_URL"):
+    _test_db = Path(tempfile.mkdtemp()) / "test.db"
+    os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_test_db.as_posix()}"
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402

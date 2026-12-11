@@ -1,5 +1,7 @@
 <h1 align="center">🚀 URL Shortener</h1>
 
+[![CI](https://github.com/JojoBaPb/url-shortener/actions/workflows/ci.yml/badge.svg)](https://github.com/JojoBaPb/url-shortener/actions/workflows/ci.yml)
+
 A URL shortening service built with FastAPI, SQLAlchemy 2.0 and PostgreSQL (or SQLite for local
 development). Every link comes with a private `secret_key` that lets its owner see stats or
 permanently delete the link (right to be forgotten).
@@ -45,10 +47,13 @@ already exists instead of creating it again: `alembic stamp 0001`.
 ## 🧪 Run the Tests
 
 ```bash
-pytest
+pytest                                      # quick run
+pytest --cov=app --cov-report=term-missing  # also show which lines are untested
 ```
 
-Tests use a temporary SQLite database, so no setup is needed.
+Tests use a temporary SQLite database, so no setup is needed. To run them against PostgreSQL,
+set `DATABASE_URL` first. GitHub Actions runs the linter and the full test suite on both SQLite
+and PostgreSQL for every push and pull request (see `.github/workflows/ci.yml`).
 
 ## 📡 API
 
