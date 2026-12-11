@@ -1,8 +1,15 @@
-"""Tests for the HTTP API as it behaves today.
+"""Tests for the HTTP API.
 
 Each test follows the same pattern: Arrange (set things up), Act (make a request),
 Assert (check what came back).
 """
+
+import asyncio
+
+from sqlalchemy import update
+
+from app import models
+from app.database import SessionLocal
 
 
 async def test_root_says_online(client):
@@ -43,7 +50,7 @@ async def test_two_links_get_different_keys(client):
 async def test_redirect_sends_you_to_the_target(client, created):
     response = await client.get(f"/{created['key']}")
 
-    assert response.status_code in (301, 302, 307, 308)
+    assert response.status_code == 302
     assert response.headers["location"] == "https://example.com/page"
 
 
@@ -53,6 +60,30 @@ async def test_redirect_counts_clicks(client, created):
 
     stats = (await client.get(f"/stats/{created['secret_key']}")).json()
     assert stats["clicks"] == 3
+
+
+async def test_simultaneous_clicks_are_all_counted(client, created):
+    # This failed before stage 05: 25 clicks at once were counted as 1.
+    await asyncio.gather(*(client.get(f"/{created['key']}") for _ in range(25)))
+
+    stats = (await client.get(f"/stats/{created['secret_key']}")).json()
+    assert stats["clicks"] == 25
+
+
+async def test_disabled_link_answers_410_gone(client, created):
+    async with SessionLocal() as db:
+        await db.execute(
+            update(models.URL).where(models.URL.key == created["key"]).values(is_active=False)
+        )
+        await db.commit()
+
+    response = await client.get(f"/{created['key']}")
+    assert response.status_code == 410
+
+
+async def test_codes_that_cannot_exist_are_404_without_a_database_lookup(client):
+    for path in ["/wp-login.php", "/a", "/" + "x" * 40]:
+        assert (await client.get(path)).status_code == 404
 
 
 async def test_unknown_key_is_404(client):

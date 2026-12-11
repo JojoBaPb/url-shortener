@@ -60,7 +60,7 @@ and PostgreSQL for every push and pull request (see `.github/workflows/ci.yml`).
 | Method | Path | What it does |
 |---|---|---|
 | POST | `/create` | Shorten a URL. Returns the short `key` and the private `secret_key`. |
-| GET | `/{key}` | Redirects to the original URL and counts the click. |
+| GET | `/{key}` | Redirects (302) to the original URL and counts the click. 404 if unknown, 410 if disabled. |
 | GET | `/stats/{secret_key}` | Shows click count and status. |
 | DELETE | `/admin/{secret_key}` | Permanently deletes the link. |
 

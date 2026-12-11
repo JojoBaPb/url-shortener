@@ -1,4 +1,6 @@
-from sqlalchemy import BigInteger, Boolean, Integer, String
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, DateTime, Integer, String, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -7,19 +9,21 @@ from app.database import Base
 # so we use BIGINT on PostgreSQL and INTEGER on SQLite.
 BigIntId = BigInteger().with_variant(Integer(), "sqlite")
 
+MAX_URL_LENGTH = 2048
+MAX_KEY_LENGTH = 32
+
 
 class URL(Base):
-    """One row per shortened link.
-
-    The columns are kept exactly as the original table, including which ones may be
-    empty (the "| None" ones). A later stage tightens these rules with a migration.
-    """
+    """One row per shortened link."""
 
     __tablename__ = "urls"
 
-    id: Mapped[int] = mapped_column(BigIntId, primary_key=True, index=True)
-    key: Mapped[str | None] = mapped_column(String, unique=True, index=True)  # public short code
+    id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
+    # public short code; the unique index makes the DATABASE refuse duplicates
+    key: Mapped[str] = mapped_column(String(MAX_KEY_LENGTH), unique=True, index=True)
     secret_key: Mapped[str] = mapped_column(String, unique=True, index=True)  # private admin key
-    target_url: Mapped[str | None] = mapped_column(String, index=True)
-    is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
-    clicks: Mapped[int | None] = mapped_column(Integer, default=0)
+    target_url: Mapped[str] = mapped_column(String(MAX_URL_LENGTH))
+    # server_default: the DATABASE fills these in, even for rows inserted by other tools
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    clicks: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

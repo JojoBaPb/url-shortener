@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import crud, schemas
+from app import crud, keygen, schemas
 from app.database import engine, get_db_session
 
 
@@ -53,10 +53,20 @@ async def delete_url(secret_key: str, db: AsyncSession = Depends(get_db_session)
 # The catch-all redirect route goes LAST so it can never swallow another route.
 @app.get("/{short_key}")
 async def forward_to_target_url(short_key: str, db: AsyncSession = Depends(get_db_session)):
+    # Bots constantly request things like /wp-login.php. Those can't be valid codes,
+    # so we answer straight away instead of asking the database.
+    if not keygen.KEY_PATTERN.fullmatch(short_key):
+        raise HTTPException(status_code=404, detail="URL not found")
+
     db_url = await crud.get_db_url_by_key(db, short_key)
     if not db_url:
         raise HTTPException(status_code=404, detail="URL not found")
+    if not db_url.is_active:
+        # 410 Gone: "this existed, but it was switched off on purpose".
+        raise HTTPException(status_code=410, detail="This link has been disabled")
 
-    db_url.clicks += 1
-    await db.commit()
-    return RedirectResponse(url=db_url.target_url)
+    await crud.record_click(db, db_url.id)
+    # 302 = "temporarily over there". We never use 301 ("moved forever"): browsers
+    # remember a 301 and skip us next time, so clicks stop being counted and a
+    # disabled link would keep working for anyone who visited it before.
+    return RedirectResponse(url=db_url.target_url, status_code=status.HTTP_302_FOUND)

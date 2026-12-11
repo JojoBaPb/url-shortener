@@ -11,6 +11,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.database import Base
@@ -47,3 +48,27 @@ async def test_models_and_migrations_match():
     await engine.dispose()
 
     assert differences == [], f"Models changed without a migration: {differences}"
+
+
+async def test_upgrade_keeps_links_created_by_the_old_app():
+    url = _fresh_sqlite_url()
+    cfg = _alembic_config(url)
+    await asyncio.to_thread(command.upgrade, cfg, "0001")
+
+    # A row like the old code could leave behind: is_active and clicks never set.
+    engine = create_async_engine(url)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO urls (key, secret_key, target_url) VALUES ('oldKey1', 's', 'https://x.org')"
+            )
+        )
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+
+    async with engine.connect() as conn:
+        row = (await conn.execute(text("SELECT is_active, clicks, created_at FROM urls"))).one()
+    await engine.dispose()
+
+    assert row.is_active in (1, True)
+    assert row.clicks == 0
+    assert row.created_at is not None
