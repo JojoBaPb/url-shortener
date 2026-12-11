@@ -47,9 +47,21 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      # A real Redis server for the same job.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       # Empty for the sqlite run (tests then use a temporary SQLite file).
       DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+asyncpg://test:test@localhost:5432/test' || '' }}
+      # The postgres run also uses a real Redis instead of the in-memory fake.
+      TEST_REDIS_URL: ${{ matrix.database == 'postgres' && 'redis://localhost:6379/0' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -16,7 +16,7 @@ permanently delete the link (right to be forgotten).
 docker compose up --build
 ```
 
-This starts PostgreSQL and the app, runs the database migrations, and serves the API on
+This starts PostgreSQL, Redis and the app, runs the database migrations, and serves the API on
 http://localhost:8000. Interactive docs: http://localhost:8000/docs
 
 ## ⚙️ Manual Installation
@@ -80,6 +80,24 @@ curl localhost:8000/api/links/<key> -H "X-Secret-Key: <secret_key>"
 - Secrets travel in a header, never in the URL, so they don't end up in logs or browser history.
 - Fingerprints are compared in constant time.
 
+## ⚡ How It Stays Fast
+
+```
+GET /abc123 ─► Redis has "link:abc123"? ── yes ─► 302 redirect   (no database query)
+                       │ no
+                       ▼
+                 PostgreSQL lookup ─► save in Redis for next time ─► 302 redirect
+
+Each click ─► +1 in Redis ─► every 5 s, one batched UPDATE per link in PostgreSQL
+```
+
+- Redis is optional. Without `REDIS_URL`, or if Redis goes down, the app reads and counts in
+  the database instead. Slower, but nothing breaks.
+- Unknown codes are remembered for a minute, so bots guessing random codes can't overload
+  the database.
+- Stats add clicks still waiting in Redis to the saved total, so the numbers are always exact.
+- Every change to a link (disable, enable, delete) clears its cached copy immediately.
+
 ## 🛠 Tech Stack
 
-FastAPI · SQLAlchemy 2.0 (async) · Alembic · Pydantic v2 · PostgreSQL 16 / SQLite · Docker
+FastAPI · SQLAlchemy 2.0 (async) · Alembic · Pydantic v2 · PostgreSQL 16 / SQLite · Redis 7 · Docker

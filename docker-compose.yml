@@ -14,15 +14,26 @@ services:
       timeout: 3s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   app:
     build: .
     environment:
       DATABASE_URL: postgresql+asyncpg://shortener:shortener@db:5432/shortener
+      REDIS_URL: redis://redis:6379/0
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy   # wait until PostgreSQL is really ready
+      redis:
+        condition: service_healthy
 
 volumes:
   pgdata:

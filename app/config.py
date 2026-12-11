@@ -20,5 +20,14 @@ class Settings(BaseSettings):
     # and never change it afterwards: existing secret keys would stop working.
     secret_pepper: str = "dev-only-change-me"
 
+    # Redis is optional. Without it the app works the same, just with more database load.
+    redis_url: str | None = None
+    # How long Redis remembers where a code points (changes clear it immediately anyway).
+    cache_ttl_seconds: int = 3600
+    # How long Redis remembers that a code does NOT exist (stops bots hammering the database).
+    negative_cache_ttl_seconds: int = 60
+    # How often clicks counted in Redis are written to the database.
+    click_flush_interval_seconds: float = 5.0
+
 
 settings = Settings()

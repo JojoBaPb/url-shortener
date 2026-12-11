@@ -11,6 +11,7 @@ from fastapi.security import APIKeyHeader
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import crud, keygen, models, schemas, security
+from app.cache import MISSING, cache
 from app.database import get_db_session
 
 api_router = APIRouter(prefix="/api/links", tags=["links"])
@@ -45,12 +46,15 @@ async def get_owned_link(
 @api_router.post("", response_model=schemas.LinkCreated, status_code=status.HTTP_201_CREATED)
 async def create_link(payload: schemas.LinkCreate, db: AsyncSession = Depends(get_db_session)):
     link, secret = await crud.create_link(db, str(payload.target_url))
+    await cache.forget(link.key)  # in case this code was remembered as "missing"
     return schemas.LinkCreated(**schemas.LinkStats.from_link(link).model_dump(), secret_key=secret)
 
 
 @api_router.get("/{key}", response_model=schemas.LinkStats)
 async def get_link_stats(link: models.URL = Depends(get_owned_link)):
-    return schemas.LinkStats.from_link(link)
+    # Saved clicks + clicks still waiting in Redis = the exact total, right now.
+    total = link.clicks + await cache.pending_clicks(link.id)
+    return schemas.LinkStats.from_link(link, clicks=total)
 
 
 @api_router.patch("/{key}", response_model=schemas.LinkStats)
@@ -60,15 +64,23 @@ async def update_link(
     db: AsyncSession = Depends(get_db_session),
 ):
     link = await crud.set_active(db, link, payload.is_active)
-    return schemas.LinkStats.from_link(link)
+    await cache.forget(link.key)  # the cached copy is now out of date
+    total = link.clicks + await cache.pending_clicks(link.id)
+    return schemas.LinkStats.from_link(link, clicks=total)
 
 
 @api_router.delete("/{key}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_link(
     link: models.URL = Depends(get_owned_link), db: AsyncSession = Depends(get_db_session)
 ):
-    """Right to be forgotten: the row is physically deleted, not just hidden."""
+    """Right to be forgotten: the row is physically deleted, not just hidden.
+
+    We also wipe every copy outside the database: the cached link and its pending clicks.
+    """
+    code, link_id = link.key, link.id
     await crud.delete_link(db, link)
+    await cache.forget(code)
+    await cache.drop_pending_clicks(link_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -87,15 +99,31 @@ async def follow_link(short_key: str, db: AsyncSession = Depends(get_db_session)
     if not keygen.KEY_PATTERN.fullmatch(short_key):
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="URL not found")
 
-    link = await crud.get_link_by_key(db, short_key)
-    if link is None:
+    # 1. Ask Redis first. On a hit, the database is never touched (the session we were
+    #    given doesn't even open a connection until its first query).
+    found = await cache.get_link(short_key)
+    if found == MISSING:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="URL not found")
-    if not link.is_active:
+
+    # 2. Cache miss: ask the database, then remember the answer for next time.
+    if found is None:
+        link = await crud.get_link_by_key(db, short_key)
+        if link is None:
+            await cache.remember_missing(short_key)
+            raise HTTPException(status.HTTP_404_NOT_FOUND, detail="URL not found")
+        found = {"id": link.id, "target_url": link.target_url, "is_active": link.is_active}
+        await cache.remember_link(short_key, found)
+
+    if not found["is_active"]:
         # 410 Gone: "this existed, but it was switched off on purpose".
         raise HTTPException(status.HTTP_410_GONE, detail="This link has been disabled")
 
-    await crud.record_click(db, link.id)
+    # 3. Count the click in Redis (saved to the database in batches by app/clicks.py).
+    #    If Redis isn't available, count it directly in the database instead.
+    if not await cache.add_click(found["id"]):
+        await crud.record_click(db, found["id"])
+
     # 302 = "temporarily over there". We never use 301 ("moved forever"): browsers
     # remember a 301 and skip us next time, so clicks stop being counted and a
     # disabled link would keep working for anyone who visited it before.
-    return RedirectResponse(url=link.target_url, status_code=status.HTTP_302_FOUND)
+    return RedirectResponse(url=found["target_url"], status_code=status.HTTP_302_FOUND)

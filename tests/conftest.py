@@ -15,9 +15,12 @@ if not os.environ.get("DATABASE_URL"):
     _test_db = Path(tempfile.mkdtemp()) / "test.db"
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{_test_db.as_posix()}"
 
+import fakeredis  # noqa: E402
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
+from redis.asyncio import Redis  # noqa: E402
 
+from app.cache import cache  # noqa: E402
 from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 
@@ -34,7 +37,33 @@ async def fresh_database():
 
 
 @pytest.fixture
-async def client():
+async def redis_client():
+    """A clean Redis: a real one if TEST_REDIS_URL is set (CI), otherwise an in-memory fake."""
+    url = os.environ.get("TEST_REDIS_URL")
+    client = (
+        Redis.from_url(url, decode_responses=True)
+        if url
+        else fakeredis.FakeAsyncRedis(decode_responses=True)
+    )
+    await client.flushdb()
+    yield client
+    await client.aclose()
+
+
+@pytest.fixture(params=["database-only", "with-redis"])
+async def cache_mode(request, redis_client):
+    """Every test that uses `client` runs TWICE: without Redis and with Redis.
+
+    Both runs must pass, which proves the cache never changes what users see.
+    """
+    if request.param == "with-redis":
+        cache.client = redis_client
+    yield request.param
+    cache.client = None
+
+
+@pytest.fixture
+async def client(cache_mode):
     """An HTTP client that talks to the app in memory: no server, no network."""
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
