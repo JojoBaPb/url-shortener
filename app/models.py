@@ -21,7 +21,8 @@ class URL(Base):
     id: Mapped[int] = mapped_column(BigIntId, primary_key=True)
     # public short code; the unique index makes the DATABASE refuse duplicates
     key: Mapped[str] = mapped_column(String(MAX_KEY_LENGTH), unique=True, index=True)
-    secret_key: Mapped[str] = mapped_column(String, unique=True, index=True)  # private admin key
+    # fingerprint of the owner's secret key (see app/security.py); never the secret itself
+    secret_hash: Mapped[str] = mapped_column(String(64))
     target_url: Mapped[str] = mapped_column(String(MAX_URL_LENGTH))
     # server_default: the DATABASE fills these in, even for rows inserted by other tools
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())

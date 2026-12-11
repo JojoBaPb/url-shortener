@@ -57,12 +57,28 @@ and PostgreSQL for every push and pull request (see `.github/workflows/ci.yml`).
 
 ## 📡 API
 
-| Method | Path | What it does |
-|---|---|---|
-| POST | `/create` | Shorten a URL. Returns the short `key` and the private `secret_key`. |
-| GET | `/{key}` | Redirects (302) to the original URL and counts the click. 404 if unknown, 410 if disabled. |
-| GET | `/stats/{secret_key}` | Shows click count and status. |
-| DELETE | `/admin/{secret_key}` | Permanently deletes the link. |
+| Method | Path | Who | What it does |
+|---|---|---|---|
+| POST | `/api/links` | anyone | Shorten a URL. Returns `short_url`, `key` and the private `secret_key` (shown only once). |
+| GET | `/{key}` | anyone | Redirects (302) to the original URL and counts the click. 404 if unknown, 410 if disabled. |
+| GET | `/api/links/{key}` | owner | Click count, status and creation time. |
+| PATCH | `/api/links/{key}` | owner | Disable or re-enable the link: `{"is_active": false}`. |
+| DELETE | `/api/links/{key}` | owner | Permanently delete the link. |
+| POST | `/create` | anyone | Deprecated alias of `POST /api/links`. |
+
+"Owner" means the request carries the link's secret in a header: `X-Secret-Key: <secret_key>`.
+
+```bash
+curl -X POST localhost:8000/api/links -H "Content-Type: application/json"      -d '{"target_url": "https://example.com/a/very/long/page"}'
+curl localhost:8000/api/links/<key> -H "X-Secret-Key: <secret_key>"
+```
+
+### 🔐 How Secret Keys Are Protected
+
+- Secrets are 32 random bytes, shown once and never stored. The database keeps only an
+  HMAC-SHA256 fingerprint mixed with a server-side `SECRET_PEPPER`.
+- Secrets travel in a header, never in the URL, so they don't end up in logs or browser history.
+- Fingerprints are compared in constant time.
 
 ## 🛠 Tech Stack
 

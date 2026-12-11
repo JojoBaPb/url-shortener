@@ -16,10 +16,6 @@ def test_keys_are_not_repeated():
     assert len(keys) == 1000
 
 
-def test_secret_key_is_longer_than_short_key():
-    assert len(keygen.create_unique_random_key()) > len(keygen.create_random_key())
-
-
 def test_reserved_words_are_never_used_as_keys(monkeypatch):
     # Pretend the random generator picks "metrics" first. It must be skipped.
     picks = iter("metrics" + "abcdefg")

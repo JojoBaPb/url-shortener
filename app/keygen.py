@@ -30,8 +30,3 @@ def create_random_key(length: int = 7) -> str:
         key = "".join(secrets.choice(ALPHABET) for _ in range(length))
         if not is_reserved(key):
             return key
-
-
-def create_unique_random_key(length: int = 12) -> str:
-    """A longer random string used as the private secret key."""
-    return create_random_key(length=length)

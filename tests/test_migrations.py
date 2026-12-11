@@ -14,6 +14,7 @@ from alembic.migration import MigrationContext
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app import security
 from app.database import Base
 
 
@@ -66,9 +67,13 @@ async def test_upgrade_keeps_links_created_by_the_old_app():
     await asyncio.to_thread(command.upgrade, cfg, "head")
 
     async with engine.connect() as conn:
-        row = (await conn.execute(text("SELECT is_active, clicks, created_at FROM urls"))).one()
+        row = (
+            await conn.execute(text("SELECT is_active, clicks, created_at, secret_hash FROM urls"))
+        ).one()
     await engine.dispose()
 
     assert row.is_active in (1, True)
     assert row.clicks == 0
     assert row.created_at is not None
+    # The old plain secret "s" still works: its fingerprint was computed during the upgrade.
+    assert security.secret_matches("s", row.secret_hash)

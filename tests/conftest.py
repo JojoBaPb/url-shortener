@@ -43,6 +43,12 @@ async def client():
 @pytest.fixture
 async def created(client):
     """A link that already exists, for tests that need one."""
-    response = await client.post("/create", json={"target_url": "https://example.com/page"})
-    assert response.status_code == 200
+    response = await client.post("/api/links", json={"target_url": "https://example.com/page"})
+    assert response.status_code == 201
     return response.json()
+
+
+@pytest.fixture
+def owner(created):
+    """Headers that prove we own `created`."""
+    return {"X-Secret-Key": created["secret_key"]}

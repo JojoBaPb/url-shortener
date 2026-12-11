@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     database_url: str = "sqlite+aiosqlite:///./shortener.db"
     # Printing every SQL query is useful while debugging, but slow and noisy in production.
     sql_echo: bool = False
+    # The public address of this service, used to build the short links we hand out.
+    base_url: str = "http://localhost:8000"
+    # Server-side secret mixed into every secret-key fingerprint. CHANGE IT in production,
+    # and never change it afterwards: existing secret keys would stop working.
+    secret_pepper: str = "dev-only-change-me"
 
 
 settings = Settings()

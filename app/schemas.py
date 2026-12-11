@@ -1,24 +1,65 @@
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+"""The shapes of data going in and out of the API.
+
+There are separate shapes on purpose: the secret key appears in exactly one of them
+(LinkCreated), so it can only ever be shown once, right after the link is made.
+"""
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field, HttpUrl, field_validator
+
+from app import models
+from app.config import settings
 
 
-class URLBase(BaseModel):
-    target_url: HttpUrl = Field(
-        ...,
-        title="Target URL",
-        description="The original long URL you want to shorten.",
-    )
+def short_url_for(key: str) -> str:
+    return f"{settings.base_url.rstrip('/')}/{key}"
 
 
-class URLCreate(URLBase):
+class LinkCreate(BaseModel):
     """What the client sends to create a link."""
 
+    target_url: HttpUrl = Field(..., description="The long URL you want to shorten.")
 
-class URLInfo(URLBase):
-    """What we send back, including the private secret_key."""
+    @field_validator("target_url")
+    @classmethod
+    def fits_in_the_database(cls, value: HttpUrl) -> HttpUrl:
+        if len(str(value)) > models.MAX_URL_LENGTH:
+            raise ValueError(f"URL is longer than {models.MAX_URL_LENGTH} characters")
+        return value
 
-    model_config = ConfigDict(from_attributes=True)
 
-    is_active: bool = Field(..., title="Is Active")
-    clicks: int = Field(..., title="Click Count")
-    key: str = Field(..., title="Short Code")
-    secret_key: str = Field(..., title="Secret Management Key")
+class LinkUpdate(BaseModel):
+    """What the owner can change."""
+
+    is_active: bool
+
+
+class LinkStats(BaseModel):
+    """What the owner sees about their link. Never includes the secret."""
+
+    key: str
+    short_url: str
+    target_url: str
+    is_active: bool
+    clicks: int
+    created_at: datetime
+
+    @classmethod
+    def from_link(cls, link: models.URL, clicks: int | None = None) -> "LinkStats":
+        return cls(
+            key=link.key,
+            short_url=short_url_for(link.key),
+            target_url=link.target_url,
+            is_active=link.is_active,
+            clicks=link.clicks if clicks is None else clicks,
+            created_at=link.created_at,
+        )
+
+
+class LinkCreated(LinkStats):
+    """Returned once, when the link is created. Save the secret_key: we can't show it again."""
+
+    secret_key: str = Field(
+        ..., description="Send it as the X-Secret-Key header to manage this link."
+    )

@@ -1,0 +1,101 @@
+"""HTTP routes.
+
+api_router      /api/links/...   create and manage links (JSON)
+legacy_router   /create          the old endpoint, kept so old clients don't break
+redirect_router /{key}           the public short links; registered LAST
+"""
+
+from fastapi import APIRouter, Depends, HTTPException, Response, Security, status
+from fastapi.responses import RedirectResponse
+from fastapi.security import APIKeyHeader
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import crud, keygen, models, schemas, security
+from app.database import get_db_session
+
+api_router = APIRouter(prefix="/api/links", tags=["links"])
+legacy_router = APIRouter(tags=["legacy"])
+redirect_router = APIRouter(tags=["redirect"])
+
+# The secret travels in a header, never in the URL. URLs end up in browser history,
+# server logs, proxy logs and analytics tools; headers don't.
+secret_header = APIKeyHeader(
+    name="X-Secret-Key",
+    auto_error=False,
+    description="The secret_key you received when the link was created.",
+)
+
+
+async def get_owned_link(
+    key: str,
+    secret: str | None = Security(secret_header),
+    db: AsyncSession = Depends(get_db_session),
+) -> models.URL:
+    """Dependency: the link named in the URL, but only if the caller proves they own it."""
+    if not secret:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Missing X-Secret-Key header")
+    link = await crud.get_link_by_key(db, key)
+    if link is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Link not found")
+    if not security.secret_matches(secret, link.secret_hash):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Wrong secret key")
+    return link
+
+
+@api_router.post("", response_model=schemas.LinkCreated, status_code=status.HTTP_201_CREATED)
+async def create_link(payload: schemas.LinkCreate, db: AsyncSession = Depends(get_db_session)):
+    link, secret = await crud.create_link(db, str(payload.target_url))
+    return schemas.LinkCreated(**schemas.LinkStats.from_link(link).model_dump(), secret_key=secret)
+
+
+@api_router.get("/{key}", response_model=schemas.LinkStats)
+async def get_link_stats(link: models.URL = Depends(get_owned_link)):
+    return schemas.LinkStats.from_link(link)
+
+
+@api_router.patch("/{key}", response_model=schemas.LinkStats)
+async def update_link(
+    payload: schemas.LinkUpdate,
+    link: models.URL = Depends(get_owned_link),
+    db: AsyncSession = Depends(get_db_session),
+):
+    link = await crud.set_active(db, link, payload.is_active)
+    return schemas.LinkStats.from_link(link)
+
+
+@api_router.delete("/{key}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_link(
+    link: models.URL = Depends(get_owned_link), db: AsyncSession = Depends(get_db_session)
+):
+    """Right to be forgotten: the row is physically deleted, not just hidden."""
+    await crud.delete_link(db, link)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@legacy_router.post("/create", response_model=schemas.LinkCreated, deprecated=True)
+async def create_link_legacy(
+    payload: schemas.LinkCreate, db: AsyncSession = Depends(get_db_session)
+):
+    """Old endpoint. Use POST /api/links instead."""
+    return await create_link(payload, db)
+
+
+@redirect_router.get("/{short_key}", include_in_schema=False)
+async def follow_link(short_key: str, db: AsyncSession = Depends(get_db_session)):
+    # Bots constantly request things like /wp-login.php. Those can't be valid codes,
+    # so we answer straight away instead of asking the database.
+    if not keygen.KEY_PATTERN.fullmatch(short_key):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="URL not found")
+
+    link = await crud.get_link_by_key(db, short_key)
+    if link is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="URL not found")
+    if not link.is_active:
+        # 410 Gone: "this existed, but it was switched off on purpose".
+        raise HTTPException(status.HTTP_410_GONE, detail="This link has been disabled")
+
+    await crud.record_click(db, link.id)
+    # 302 = "temporarily over there". We never use 301 ("moved forever"): browsers
+    # remember a 301 and skip us next time, so clicks stop being counted and a
+    # disabled link would keep working for anyone who visited it before.
+    return RedirectResponse(url=link.target_url, status_code=status.HTTP_302_FOUND)
