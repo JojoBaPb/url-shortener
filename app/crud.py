@@ -6,6 +6,7 @@ try:
     from datetime import UTC  # type: ignore[attr-defined]
 except ImportError:
     from datetime import timezone as _timezone
+
     UTC = _timezone.utc  # noqa: UP017
 
 from sqlalchemy import delete, select, update
