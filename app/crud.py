@@ -1,6 +1,12 @@
 """Database operations. Routes call these; these never know about HTTP."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
+
+try:
+    from datetime import UTC  # type: ignore[attr-defined]
+except ImportError:
+    from datetime import timezone as _timezone
+    UTC = _timezone.utc
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -23,14 +29,14 @@ class AliasTakenError(ValueError):
 
 
 def utcnow() -> datetime:
-    """The current time in timezone.utc. One function, so tests can pretend it's another time."""
-    return datetime.now(timezone.utc)
+    """The current time in UTC. One function, so tests can pretend it's another time."""
+    return datetime.now(UTC)
 
 
 def as_utc(moment: datetime | None) -> datetime | None:
-    """SQLite gives datetimes back without a timezone; we always store timezone.utc, so add it."""
+    """SQLite gives datetimes back without a timezone; we always store UTC, so add it."""
     if moment is not None and moment.tzinfo is None:
-        return moment.replace(tzinfo=timezone.utc)
+        return moment.replace(tzinfo=UTC)
     return moment
 
 

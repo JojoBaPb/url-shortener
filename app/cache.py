@@ -12,7 +12,13 @@ the database. Slower, but nothing breaks.
 
 import json
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime
+
+try:
+    from datetime import UTC  # type: ignore[attr-defined]
+except ImportError:
+    from datetime import timezone as _timezone
+    UTC = _timezone.utc
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -38,7 +44,7 @@ def parse_click_field(field: str) -> tuple[int, date]:
     """ "42:2026-11-13" -> (42, that day). A field from before stage 10 has no day ("42");
     those clicks are counted as today."""
     link_id, _, day = field.partition(":")
-    return int(link_id), (date.fromisoformat(day) if day else datetime.now(timezone.utc).date())
+    return int(link_id), (date.fromisoformat(day) if day else datetime.now(UTC).date())
 
 
 class Cache:
