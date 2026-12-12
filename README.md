@@ -113,12 +113,11 @@ in-memory fake. Only the comparison between the two rows is meaningful:
 | Database only (every click is a write) | 60 | 105 ms | 1,663 ms | 4 ("database is locked") |
 | With the Redis path (cache + batched clicks) | 181 | 83 ms | 293 ms | 0 |
 
-Production-like numbers (PostgreSQL + Redis): run `docker compose up`, then
-`python loadtest/bench_redirects.py` or `k6 run loadtest/k6_redirects.js`, and record them here:
+Measured with `python loadtest/bench_redirects.py --url http://localhost:8000` (50 concurrent clients, 20s, warm cache, 0 errors) against `docker compose up` in WSL/Linux (not a production cloud baseline):
 
-| Setup | Requests/s | p50 | p95 |
-|---|---|---|---|
-| Docker Compose, PostgreSQL 16 + Redis 7, 1 worker | [your result] | [your result] | [your result] |
+| Setup | Requests/s | p50 | p95 | p99 |
+|---|---|---|---|---|
+| Docker Compose, PostgreSQL 16 + Redis 7, 1 worker | 136 | 252.1 ms | 1,140.2 ms | 1,659.3 ms |
 
 ## 🔏 Privacy by Design
 
