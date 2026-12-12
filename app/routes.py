@@ -5,7 +5,9 @@ legacy_router   /create          the old endpoint, kept so old clients don't bre
 redirect_router /{key}           the public short links; registered LAST
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Response, Security, status
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, Security, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import APIKeyHeader
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -56,7 +58,17 @@ async def get_owned_link(
     dependencies=[limit_create],
 )
 async def create_link(payload: schemas.LinkCreate, db: AsyncSession = Depends(get_db_session)):
-    link, secret = await crud.create_link(db, str(payload.target_url))
+    expires_at = None
+    if payload.expires_in_days:
+        expires_at = crud.utcnow() + timedelta(days=payload.expires_in_days)
+    try:
+        link, secret = await crud.create_link(
+            db, str(payload.target_url), alias=payload.alias, expires_at=expires_at
+        )
+    except crud.AliasTakenError:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="That alias is already taken"
+        ) from None
     await cache.forget(link.key)  # in case this code was remembered as "missing"
     LINKS_CREATED.inc()
     return schemas.LinkCreated(**schemas.LinkStats.from_link(link).model_dump(), secret_key=secret)
@@ -81,13 +93,51 @@ async def update_link(
     return schemas.LinkStats.from_link(link, clicks=total)
 
 
+@api_router.get("/{key}/clicks", response_model=schemas.ClickHistory, dependencies=[limit_manage])
+async def get_click_history(
+    days: int = Query(30, ge=1, le=366, description="How many days back"),
+    link: models.URL = Depends(get_owned_link),
+    db: AsyncSession = Depends(get_db_session),
+):
+    """Clicks per day (timezone.utc), newest first. Days without clicks are included as 0."""
+    today = crud.utcnow().date()
+    since = today - timedelta(days=days - 1)
+    counts = await crud.daily_clicks(db, link.id, since)
+    for day, pending in (await cache.pending_by_day(link.id)).items():
+        if day >= since:
+            counts[day] = counts.get(day, 0) + pending
+    history = [
+        schemas.DayClicks(
+            day=today - timedelta(days=n), clicks=counts.get(today - timedelta(days=n), 0)
+        )
+        for n in range(days)
+    ]
+    return schemas.ClickHistory(key=link.key, days=history)
+
+
+@api_router.get("/{key}/export", response_model=schemas.LinkExport, dependencies=[limit_manage])
+async def export_link_data(
+    link: models.URL = Depends(get_owned_link), db: AsyncSession = Depends(get_db_session)
+):
+    """Right of access: everything we store about this link, in one download."""
+    counts = await crud.daily_clicks(db, link.id, since=datetime.min.date())
+    for day, pending in (await cache.pending_by_day(link.id)).items():
+        counts[day] = counts.get(day, 0) + pending
+    total = link.clicks + await cache.pending_clicks(link.id)
+    return schemas.LinkExport(
+        link=schemas.LinkStats.from_link(link, clicks=total),
+        daily_clicks=[schemas.DayClicks(day=d, clicks=c) for d, c in sorted(counts.items())],
+    )
+
+
 @api_router.delete("/{key}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[limit_manage])
 async def delete_link(
     link: models.URL = Depends(get_owned_link), db: AsyncSession = Depends(get_db_session)
 ):
     """Right to be forgotten: the row is physically deleted, not just hidden.
 
-    We also wipe every copy outside the database: the cached link and its pending clicks.
+    The database deletes its daily history with it (ON DELETE CASCADE), and we wipe
+    every copy outside the database: the cached link and its pending clicks.
     """
     code, link_id = link.key, link.id
     await crud.delete_link(db, link)
@@ -126,16 +176,27 @@ async def follow_link(short_key: str, db: AsyncSession = Depends(get_db_session)
         if link is None:
             await cache.remember_missing(short_key)
             raise HTTPException(status.HTTP_404_NOT_FOUND, detail="URL not found")
-        found = {"id": link.id, "target_url": link.target_url, "is_active": link.is_active}
+        expires_at = crud.as_utc(link.expires_at)
+        found = {
+            "id": link.id,
+            "target_url": link.target_url,
+            "is_active": link.is_active,
+            "expires_at": expires_at.isoformat() if expires_at else None,
+        }
         await cache.remember_link(short_key, found)
 
     if not found["is_active"]:
         # 410 Gone: "this existed, but it was switched off on purpose".
         raise HTTPException(status.HTTP_410_GONE, detail="This link has been disabled")
+    # Checked on every visit (not just when caching), so a cached link still expires
+    # on time. .get(): entries cached before stage 10 have no expires_at.
+    expires_at = found.get("expires_at")
+    if expires_at and datetime.fromisoformat(expires_at) <= crud.utcnow():
+        raise HTTPException(status.HTTP_410_GONE, detail="This link has expired")
 
     # 3. Count the click in Redis (saved to the database in batches by app/clicks.py).
     #    If Redis isn't available, count it directly in the database instead.
-    if not await cache.add_click(found["id"]):
+    if not await cache.add_click(found["id"], crud.utcnow().date()):
         await crud.record_click(db, found["id"])
 
     # 302 = "temporarily over there". We never use 301 ("moved forever"): browsers

@@ -20,11 +20,10 @@ import logging
 import uuid
 
 from redis.exceptions import RedisError, ResponseError
-from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app import models
-from app.cache import CLICK_BUFFER, Cache
+from app import crud
+from app.cache import CLICK_BUFFER, Cache, parse_click_field
 from app.observability import CLICKS_FLUSHED
 
 log = logging.getLogger(__name__)
@@ -55,13 +54,10 @@ async def flush_clicks(cache: Cache, session_factory: async_sessionmaker[AsyncSe
             counts = await client.hgetall(name)
             if counts:
                 async with session_factory() as db:
-                    for link_id, clicks in counts.items():
-                        await db.execute(
-                            update(models.URL)
-                            .where(models.URL.id == int(link_id))
-                            .values(clicks=models.URL.clicks + int(clicks))
-                        )
-                    await db.commit()
+                    for field, clicks in counts.items():
+                        link_id, day = parse_click_field(field)
+                        await crud.add_clicks(db, link_id, day, int(clicks))
+                    await db.commit()  # one transaction: all of the batch, or none of it
                 saved += sum(int(c) for c in counts.values())
             await client.delete(name)
         CLICKS_FLUSHED.inc(saved)

@@ -12,6 +12,7 @@ the database. Slower, but nothing breaks.
 
 import json
 import logging
+from datetime import date, datetime, timezone
 
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -27,6 +28,17 @@ MISSING = "__missing__"  # stored for codes that don't exist (a "negative" cache
 
 def link_key(code: str) -> str:
     return f"link:{code}"
+
+
+def click_field(link_id: int, day: date) -> str:
+    return f"{link_id}:{day.isoformat()}"
+
+
+def parse_click_field(field: str) -> tuple[int, date]:
+    """ "42:2026-11-13" -> (42, that day). A field from before stage 10 has no day ("42");
+    those clicks are counted as today."""
+    link_id, _, day = field.partition(":")
+    return int(link_id), (date.fromisoformat(day) if day else datetime.now(timezone.utc).date())
 
 
 class Cache:
@@ -66,34 +78,58 @@ class Cache:
         except RedisError:
             log.warning("Redis unavailable: could not forget %s", code)
 
-    async def add_click(self, link_id: int) -> bool:
-        """Count one click in Redis. Returns False if the caller must count it in the DB."""
+    async def add_click(self, link_id: int, day: date) -> bool:
+        """Count one click in Redis. Returns False if the caller must count it in the DB.
+
+        Each field of the buffer is "<link id>:<day>", e.g. "42:2026-11-13", so the flush
+        can also fill in the per-day history.
+        """
         if not self.client:
             return False
         try:
-            await self.client.hincrby(CLICK_BUFFER, str(link_id), 1)
+            await self.client.hincrby(CLICK_BUFFER, click_field(link_id, day), 1)
             return True
         except RedisError:
             log.warning("Redis unavailable: counting click in the database instead")
             return False
 
-    async def pending_clicks(self, link_id: int) -> int:
-        """Clicks counted in Redis but not yet written to the database."""
+    async def pending_by_day(self, link_id: int) -> dict[date, int]:
+        """Clicks counted in Redis but not yet written to the database, per day."""
         if not self.client:
-            return 0
+            return {}
         try:
-            value = await self.client.hget(CLICK_BUFFER, str(link_id))
+            fields = await self._fields_of(link_id)
         except RedisError:
-            return 0
-        return int(value or 0)
+            return {}
+        result: dict[date, int] = {}
+        for field, value in fields.items():
+            day = parse_click_field(field)[1]
+            result[day] = result.get(day, 0) + int(value)
+        return result
+
+    async def pending_clicks(self, link_id: int) -> int:
+        return sum((await self.pending_by_day(link_id)).values())
 
     async def drop_pending_clicks(self, link_id: int) -> None:
         if not self.client:
             return
         try:
-            await self.client.hdel(CLICK_BUFFER, str(link_id))
+            fields = await self._fields_of(link_id)
+            if fields:
+                await self.client.hdel(CLICK_BUFFER, *fields)
         except RedisError:
             log.warning("Redis unavailable: could not drop pending clicks for %s", link_id)
+
+    async def _fields_of(self, link_id: int) -> dict[str, str]:
+        """All buffer fields for one link: "<id>:<day>" ones, plus a stage-07 style "<id>"."""
+        fields = {
+            field: value
+            async for field, value in self.client.hscan_iter(CLICK_BUFFER, match=f"{link_id}:*")
+        }
+        old_style = await self.client.hget(CLICK_BUFFER, str(link_id))
+        if old_style is not None:
+            fields[str(link_id)] = old_style
+        return fields
 
     async def _set(self, name: str, value: str, ttl_seconds: int) -> None:
         if not self.client:

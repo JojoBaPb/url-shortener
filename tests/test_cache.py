@@ -152,3 +152,15 @@ async def test_the_app_flushes_clicks_in_the_background(created, redis_client, m
 
 async def _do_nothing():
     return None
+
+
+async def test_clicks_buffered_before_stage_10_are_still_saved(client, created, redis_client):
+    # Before stage 10 the buffer field was just "<link id>", without a day.
+    async with SessionLocal() as db:
+        link_id = (
+            await db.execute(select(models.URL.id).where(models.URL.key == created["key"]))
+        ).scalar_one()
+    await redis_client.hset(CLICK_BUFFER, str(link_id), 2)
+
+    assert await flush_clicks(cache, SessionLocal) == 2
+    assert await saved_clicks(created["key"]) == 2

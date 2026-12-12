@@ -63,10 +63,15 @@ and PostgreSQL for every push and pull request (see `.github/workflows/ci.yml`).
 | GET | `/{key}` | anyone | Redirects (302) to the original URL and counts the click. 404 if unknown, 410 if disabled. |
 | GET | `/api/links/{key}` | owner | Click count, status and creation time. |
 | PATCH | `/api/links/{key}` | owner | Disable or re-enable the link: `{"is_active": false}`. |
-| DELETE | `/api/links/{key}` | owner | Permanently delete the link. |
+| GET | `/api/links/{key}/clicks?days=30` | owner | Clicks per day (UTC), newest first. |
+| GET | `/api/links/{key}/export` | owner | Everything stored about the link (GDPR right of access). |
+| DELETE | `/api/links/{key}` | owner | Permanently delete the link, its history and its cached copies. |
 | POST | `/create` | anyone | Deprecated alias of `POST /api/links`. |
 
 "Owner" means the request carries the link's secret in a header: `X-Secret-Key: <secret_key>`.
+
+Optional fields when creating a link: `"alias": "my-cv"` for a custom code (409 if taken) and
+`"expires_in_days": 30` (the link then answers 410 Gone).
 
 ```bash
 curl -X POST localhost:8000/api/links -H "Content-Type: application/json"      -d '{"target_url": "https://example.com/a/very/long/page"}'
@@ -79,6 +84,19 @@ curl localhost:8000/api/links/<key> -H "X-Secret-Key: <secret_key>"
   HMAC-SHA256 fingerprint mixed with a server-side `SECRET_PEPPER`.
 - Secrets travel in a header, never in the URL, so they don't end up in logs or browser history.
 - Fingerprints are compared in constant time.
+
+## 🔏 Privacy by Design
+
+- We store the target URL, the short code, a fingerprint of the secret key, status, creation and
+  expiry times, and click counts per day. **No IP addresses, browser details or cookies.**
+- Deleting a link removes its row, its daily history (database `ON DELETE CASCADE`), its cached
+  copy and its pending clicks in Redis.
+- Expired links can be purged automatically. Run this daily (cron, a Kubernetes CronJob, ...):
+
+  ```bash
+  python -m app.maintenance purge-expired --grace-days 30
+  # with Docker: docker compose exec app python -m app.maintenance purge-expired
+  ```
 
 ## 🛡 Abuse Protection
 

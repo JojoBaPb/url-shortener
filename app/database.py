@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -11,13 +12,22 @@ engine = create_async_engine(settings.database_url, echo=settings.sql_echo)
 # 2. Create the Session Maker (expire_on_commit=False keeps objects usable after commit)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
+# 3. Turn on foreign keys for SQLite (PostgreSQL always enforces them)
+if engine.dialect.name == "sqlite":
+    # Without this, SQLite ignores ON DELETE CASCADE. It's needed on every new connection.
+    @event.listens_for(engine.sync_engine, "connect")
+    def _sqlite_foreign_keys_on(dbapi_connection, _record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
-# 3. Create the Declarative Base
+
+# 4. Create the Declarative Base
 class Base(DeclarativeBase):
     """Parent class for all database tables."""
 
 
-# 4. Dependency to get a DB session
+# 5. Dependency to get a DB session
 async def get_db_session() -> AsyncIterator[AsyncSession]:
     """
     FastAPI dependency to provide a database session.
