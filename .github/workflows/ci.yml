@@ -1,0 +1,78 @@
+# Runs automatically on every push and pull request.
+# A red X on GitHub means something below failed; click it to see which step.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint and format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    name: Tests (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgres]
+    services:
+      # A real PostgreSQL server that lives only for this job.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      # A real Redis server for the same job.
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      # Empty for the sqlite run (tests then use a temporary SQLite file).
+      DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+asyncpg://test:test@localhost:5432/test' || '' }}
+      # The postgres run also uses a real Redis instead of the in-memory fake.
+      TEST_REDIS_URL: ${{ matrix.database == 'postgres' && 'redis://localhost:6379/0' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Migrations run up and down on PostgreSQL
+        if: matrix.database == 'postgres'
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+      - run: pytest --cov=app --cov-report=term-missing
