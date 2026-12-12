@@ -43,7 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="URL Shortener",
     description="Short links with private, owner-only management.",
-    version="0.5.0",
+    version="1.0.0",
     lifespan=lifespan,
 )
 

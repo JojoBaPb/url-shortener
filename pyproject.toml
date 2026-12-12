@@ -1,6 +1,6 @@
 [project]
 name = "url-shortener"
-version = "0.2.0"
+version = "1.0.0"
 description = "A fast, privacy-friendly URL shortener built with FastAPI and PostgreSQL."
 requires-python = ">=3.12"
 

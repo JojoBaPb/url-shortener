@@ -1,6 +1,6 @@
 """Database operations. Routes call these; these never know about HTTP."""
 
-from datetime import timezone, date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
