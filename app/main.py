@@ -9,7 +9,11 @@ from app.cache import cache, connect_redis
 from app.clicks import flush_clicks, flush_forever
 from app.config import settings
 from app.database import SessionLocal, engine
+from app.observability import observe_requests, setup_logging
+from app.observability import router as status_router
 from app.routes import api_router, legacy_router, redirect_router
+
+setup_logging()
 
 
 @asynccontextmanager
@@ -39,7 +43,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(
     title="URL Shortener",
     description="Short links with private, owner-only management.",
-    version="0.4.0",
+    version="0.5.0",
     lifespan=lifespan,
 )
 
@@ -49,6 +53,10 @@ async def root():
     return {"message": "URL Shortener is online.", "docs": "/docs"}
 
 
+# Runs around every request: request ID, timing, metrics, one log line.
+app.middleware("http")(observe_requests)
+
+app.include_router(status_router)
 app.include_router(api_router)
 app.include_router(legacy_router)
 # The catch-all /{short_key} route must be added last, or it would capture /docs and friends.

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import crud, keygen, models, schemas, security
 from app.cache import MISSING, cache
 from app.database import get_db_session
+from app.observability import LINKS_CREATED, REDIRECTS
 from app.rate_limit import rate_limit
 
 api_router = APIRouter(prefix="/api/links", tags=["links"])
@@ -57,6 +58,7 @@ async def get_owned_link(
 async def create_link(payload: schemas.LinkCreate, db: AsyncSession = Depends(get_db_session)):
     link, secret = await crud.create_link(db, str(payload.target_url))
     await cache.forget(link.key)  # in case this code was remembered as "missing"
+    LINKS_CREATED.inc()
     return schemas.LinkCreated(**schemas.LinkStats.from_link(link).model_dump(), secret_key=secret)
 
 
@@ -114,6 +116,7 @@ async def follow_link(short_key: str, db: AsyncSession = Depends(get_db_session)
     # 1. Ask Redis first. On a hit, the database is never touched (the session we were
     #    given doesn't even open a connection until its first query).
     found = await cache.get_link(short_key)
+    REDIRECTS.labels("hit" if found else ("miss" if cache.enabled else "off")).inc()
     if found == MISSING:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="URL not found")
 

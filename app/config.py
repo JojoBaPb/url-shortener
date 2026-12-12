@@ -38,5 +38,11 @@ class Settings(BaseSettings):
     # A blocked domain also blocks all its subdomains.
     blocked_domains: list[str] = []
 
+    # Logging: INFO shows one line per request. JSON is best for log tools.
+    log_level: str = "INFO"
+    log_json: bool = False
+    # If set, /metrics requires the header  Authorization: Bearer <token>
+    metrics_token: str | None = None
+
 
 settings = Settings()

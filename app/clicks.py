@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import models
 from app.cache import CLICK_BUFFER, Cache
+from app.observability import CLICKS_FLUSHED
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,7 @@ async def flush_clicks(cache: Cache, session_factory: async_sessionmaker[AsyncSe
                     await db.commit()
                 saved += sum(int(c) for c in counts.values())
             await client.delete(name)
+        CLICKS_FLUSHED.inc(saved)
         return saved
     finally:
         await client.delete(LOCK)

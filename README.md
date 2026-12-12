@@ -92,6 +92,22 @@ curl localhost:8000/api/links/<key> -H "X-Secret-Key: <secret_key>"
   `https://paypal.com@evil.example`, links back to this shortener, `localhost` and private
   network addresses, and anything in `BLOCKED_DOMAINS` (including subdomains).
 
+## 📊 Monitoring
+
+| Path | Purpose |
+|---|---|
+| `/health` | Liveness: the process is running. Used by the Docker `HEALTHCHECK`. |
+| `/ready` | Readiness: database and Redis answer. Returns 503 with details when they don't. |
+| `/metrics` | Prometheus metrics: requests, latency histograms, cache hits/misses, links created, clicks flushed. Set `METRICS_TOKEN` to require `Authorization: Bearer <token>`. |
+
+Every response carries an `X-Request-ID` header, and every log line written while handling the
+request includes the same ID. Set `LOG_JSON=true` (the Docker setup does) for one JSON object per
+line:
+
+```json
+{"level": "INFO", "message": "GET /{short_key} -> 302", "request_id": "31d9...", "route": "/{short_key}", "status": 302, "duration_ms": 1.9}
+```
+
 ## ⚡ How It Stays Fast
 
 ```
