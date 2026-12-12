@@ -8,7 +8,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 
-from app import models
+from app import models, url_safety
 from app.config import settings
 
 
@@ -23,9 +23,10 @@ class LinkCreate(BaseModel):
 
     @field_validator("target_url")
     @classmethod
-    def fits_in_the_database(cls, value: HttpUrl) -> HttpUrl:
-        if len(str(value)) > models.MAX_URL_LENGTH:
-            raise ValueError(f"URL is longer than {models.MAX_URL_LENGTH} characters")
+    def must_be_safe(cls, value: HttpUrl) -> HttpUrl:
+        problem = url_safety.problem_with(value)
+        if problem:
+            raise ValueError(problem)  # FastAPI turns this into a 422 with the reason
         return value
 
 

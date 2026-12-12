@@ -80,6 +80,18 @@ curl localhost:8000/api/links/<key> -H "X-Secret-Key: <secret_key>"
 - Secrets travel in a header, never in the URL, so they don't end up in logs or browser history.
 - Fingerprints are compared in constant time.
 
+## 🛡 Abuse Protection
+
+- **Rate limits:** 30 new links and 120 management calls per minute per visitor by default
+  (`CREATE_RATE_LIMIT_PER_MINUTE`, `MANAGE_RATE_LIMIT_PER_MINUTE`). Going over returns
+  `429 Too Many Requests` with a `Retry-After` header. Counts are shared through Redis when
+  it is available.
+- **Behind a proxy?** Set `TRUST_PROXY_HEADERS=true` so each visitor is identified by
+  `X-Forwarded-For`. Leave it off otherwise: anyone can fake that header.
+- **Unsafe links are refused** (422 with the reason): `user@host` tricks such as
+  `https://paypal.com@evil.example`, links back to this shortener, `localhost` and private
+  network addresses, and anything in `BLOCKED_DOMAINS` (including subdomains).
+
 ## ⚡ How It Stays Fast
 
 ```

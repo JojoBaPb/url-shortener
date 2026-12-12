@@ -23,11 +23,13 @@ from redis.asyncio import Redis  # noqa: E402
 from app.cache import cache  # noqa: E402
 from app.database import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.rate_limit import limiter  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
 async def fresh_database():
     """Every test starts with empty tables, so tests can't affect each other."""
+    limiter.reset()  # and with fresh rate-limit counters
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)

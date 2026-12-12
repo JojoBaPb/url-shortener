@@ -13,8 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import crud, keygen, models, schemas, security
 from app.cache import MISSING, cache
 from app.database import get_db_session
+from app.rate_limit import rate_limit
 
 api_router = APIRouter(prefix="/api/links", tags=["links"])
+
+# Shared limits: creating is limited more strictly than managing your own links.
+limit_create = Depends(rate_limit("create", "create_rate_limit_per_minute"))
+limit_manage = Depends(rate_limit("manage", "manage_rate_limit_per_minute"))
 legacy_router = APIRouter(tags=["legacy"])
 redirect_router = APIRouter(tags=["redirect"])
 
@@ -43,21 +48,26 @@ async def get_owned_link(
     return link
 
 
-@api_router.post("", response_model=schemas.LinkCreated, status_code=status.HTTP_201_CREATED)
+@api_router.post(
+    "",
+    response_model=schemas.LinkCreated,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[limit_create],
+)
 async def create_link(payload: schemas.LinkCreate, db: AsyncSession = Depends(get_db_session)):
     link, secret = await crud.create_link(db, str(payload.target_url))
     await cache.forget(link.key)  # in case this code was remembered as "missing"
     return schemas.LinkCreated(**schemas.LinkStats.from_link(link).model_dump(), secret_key=secret)
 
 
-@api_router.get("/{key}", response_model=schemas.LinkStats)
+@api_router.get("/{key}", response_model=schemas.LinkStats, dependencies=[limit_manage])
 async def get_link_stats(link: models.URL = Depends(get_owned_link)):
     # Saved clicks + clicks still waiting in Redis = the exact total, right now.
     total = link.clicks + await cache.pending_clicks(link.id)
     return schemas.LinkStats.from_link(link, clicks=total)
 
 
-@api_router.patch("/{key}", response_model=schemas.LinkStats)
+@api_router.patch("/{key}", response_model=schemas.LinkStats, dependencies=[limit_manage])
 async def update_link(
     payload: schemas.LinkUpdate,
     link: models.URL = Depends(get_owned_link),
@@ -69,7 +79,7 @@ async def update_link(
     return schemas.LinkStats.from_link(link, clicks=total)
 
 
-@api_router.delete("/{key}", status_code=status.HTTP_204_NO_CONTENT)
+@api_router.delete("/{key}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[limit_manage])
 async def delete_link(
     link: models.URL = Depends(get_owned_link), db: AsyncSession = Depends(get_db_session)
 ):
@@ -84,7 +94,9 @@ async def delete_link(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@legacy_router.post("/create", response_model=schemas.LinkCreated, deprecated=True)
+@legacy_router.post(
+    "/create", response_model=schemas.LinkCreated, deprecated=True, dependencies=[limit_create]
+)
 async def create_link_legacy(
     payload: schemas.LinkCreate, db: AsyncSession = Depends(get_db_session)
 ):

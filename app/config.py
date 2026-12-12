@@ -29,5 +29,14 @@ class Settings(BaseSettings):
     # How often clicks counted in Redis are written to the database.
     click_flush_interval_seconds: float = 5.0
 
+    # Requests per minute, per visitor (0 = unlimited).
+    create_rate_limit_per_minute: int = 30
+    manage_rate_limit_per_minute: int = 120
+    # Only turn this on behind a reverse proxy that sets X-Forwarded-For (see app/rate_limit.py).
+    trust_proxy_headers: bool = False
+    # Domains nobody may link to, e.g. BLOCKED_DOMAINS='["evil.example"]'.
+    # A blocked domain also blocks all its subdomains.
+    blocked_domains: list[str] = []
+
 
 settings = Settings()
