@@ -19,7 +19,8 @@ __pycache__/
 *.db-journal
 
 # Secret environment variables
-.env
+.env*
+!.env.example
 
 # Test coverage data
 .coverage

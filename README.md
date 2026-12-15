@@ -1,4 +1,4 @@
-<h1 align="center">🚀 URL Shortener</h1>
+<h1 align="center">URL Shortener</h1>
 
 [![CI](https://github.com/JojoBaPb/url-shortener/actions/workflows/ci.yml/badge.svg)](https://github.com/JojoBaPb/url-shortener/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.14-blue)
@@ -10,19 +10,19 @@ that lets only its owner see stats, switch the link off, export its data or dele
 
 ---
 
-## ✨ Key Features
+## Key Features
 
-- 🏁 **Correctness under concurrency** – atomic click counting (a test proves the old code turned 25
+- **Correctness under concurrency** – atomic click counting (a test proves the old code turned 25
   simultaneous clicks into 1) and race-free key generation using the database's unique index.
-- 🔐 **Security** – secrets stored only as HMAC-SHA256 fingerprints, sent in a header (never in URLs),
+- **Security** – secrets stored only as HMAC-SHA256 fingerprints, sent in a header (never in URLs),
   compared in constant time; rate limiting; refusal of phishing-style and internal URLs.
-- ⚡ **Performance** – Redis cache-aside with negative caching, and batched click counting with a
+- **Performance** – Redis cache-aside with negative caching, and batched click counting with a
   crash-safe flush.
-- 📊 **Operations** – Alembic migrations (tested for drift), Docker Compose, CI on SQLite and real
+- **Operations** – Alembic migrations (tested for drift), Docker Compose, CI on SQLite and real
   PostgreSQL + Redis, request IDs, JSON logs, health/readiness checks, Prometheus metrics.
-- 🔏 **Privacy** – no IPs or cookies stored, data export, deletion that reaches every copy, purge job.
+- **Privacy** – no IPs or cookies stored, data export, deletion that reaches every copy, purge job.
 
-## 📦 Quick Start (Docker)
+## Quick Start (Docker)
 
 ```bash
 docker compose up --build
@@ -38,7 +38,7 @@ curl -i localhost:8000/demo                                  # 302 to the long U
 curl localhost:8000/api/links/demo -H "X-Secret-Key: <secret_key from the first reply>"
 ```
 
-## ⚙️ Manual Installation
+## Manual Installation
 
 ```bash
 python -m venv venv
@@ -50,7 +50,7 @@ alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
-## 📡 API
+## API
 
 | Method | Path | Who | What it does |
 |---|---|---|---|
@@ -67,7 +67,7 @@ uvicorn app.main:app --reload
 "Owner" means the request carries the header `X-Secret-Key: <secret_key>`. Errors: 401 missing
 secret, 403 wrong secret, 409 alias taken, 422 invalid or unsafe URL, 429 rate limited.
 
-## 🔧 Configuration
+## Configuration
 
 All settings are environment variables (or a `.env` file); see `.env.example`.
 
@@ -88,7 +88,7 @@ All settings are environment variables (or a `.env` file); see `.env.example`.
 | `METRICS_TOKEN` | empty | If set, `/metrics` needs `Authorization: Bearer <token>` |
 | `SQL_ECHO` | `false` | Print every SQL statement (debugging) |
 
-## 🔄 How It Works
+## How It Works
 
 See [docs/architecture.md](docs/architecture.md) for diagrams, and [docs/adr/](docs/adr/) for
 why each main decision was made.
@@ -102,7 +102,7 @@ GET /abc1234 ─► Redis has it? ── yes ─► 302 redirect   (no database 
 Each click ─► +1 in Redis ─► every 5 s, one batched UPDATE per link in PostgreSQL
 ```
 
-## ⚡ Performance
+## Performance
 
 Measured with `loadtest/bench_redirects.py` (20 concurrent clients, 8 seconds, warm cache) on
 one Windows laptop: Intel 32-thread CPU, one uvicorn worker, **SQLite**, Redis replaced by an
@@ -119,7 +119,7 @@ Measured with `python loadtest/bench_redirects.py --url http://localhost:8000` (
 |---|---|---|---|---|
 | Docker Compose, PostgreSQL 16 + Redis 7, 1 worker | 136 | 252.1 ms | 1,140.2 ms | 1,659.3 ms |
 
-## 🔏 Privacy by Design
+## Privacy by Design
 
 - Stored: target URL, short code, secret fingerprint, status, creation and expiry times, click
   counts per day. **Not stored: IP addresses, browser details, cookies.**
@@ -128,14 +128,14 @@ Measured with `python loadtest/bench_redirects.py --url http://localhost:8000` (
 - Purge long-expired links daily (cron, Kubernetes CronJob...):
   `python -m app.maintenance purge-expired --grace-days 30`
 
-## 🛡 Abuse Protection
+## Abuse Protection
 
 - Rate limits per visitor, shared across app instances through Redis; `429` + `Retry-After`.
 - Refused targets (422 with the reason): `user@host` tricks such as
   `https://paypal.com@evil.example`, links back to this shortener, `localhost` and private
   network addresses, and `BLOCKED_DOMAINS`.
 
-## 🧑‍💻 Development
+## Development
 
 ```bash
 pytest                                      # 138 tests; API tests run with and without Redis
@@ -150,13 +150,13 @@ Tests use a temporary SQLite database and an in-memory Redis by default. Set `DA
 Already running a database created by the very first version of this app? Run
 `alembic stamp 0001`, then `alembic upgrade head`.
 
-## 📜 Project History
+## Project History
 
 This started as a small FastAPI service and was upgraded in eleven reviewed steps: structure,
 tests, Docker and migrations, CI, concurrency fixes, secret-key security, caching, abuse
 protection, observability, features, and documentation. `git log` tells the story one commit
 at a time.
 
-## 📄 License
+## License
 
 MIT
